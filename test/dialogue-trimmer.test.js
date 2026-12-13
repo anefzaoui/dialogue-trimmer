@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { planTrim, quietestPoint, audioEnvelope, buildFilterGraph, renderClips, FFMPEG, TRIM_DEFAULTS } from '../index.js';
+import { planTrim, quietestPoint, audioEnvelope, buildFilterGraph, renderClips, probe, FFMPEG, TRIM_DEFAULTS } from '../index.js';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dialogue-trimmer-'));
 const ff = (...args) => execFileSync(FFMPEG, ['-v', 'error', '-y', ...args]);
@@ -105,6 +105,17 @@ test('render joins kept ranges and reports duration drift', async () => {
   // an impossible tolerance turns the same render into a drift warning
   const strict = await renderClips([{ input: a, trimStart: 0.5, trimEnd: 1.5, source: probeA }], path.join(tmp, 'strict.mp4'), { preset: 'ultrafast', driftTolerance: -1 });
   assert.equal(strict.driftWarning, true);
+});
+
+test('renderClips keeps the sound lossless when asked (audioCodec flac: a later mix encodes it once)', async () => {
+  const a = makeClip('lossless.mp4', [['tone', 1], ['silence', 1]]);
+  const src = { width: 320, height: 568, fps: '24/1', channels: 1 };
+  const out = path.join(tmp, 'lossless-cut.mp4');
+  await renderClips([{ input: a, trimStart: 0, trimEnd: 1.5, source: src }], out, { preset: 'ultrafast', audioCodec: 'flac' });
+  assert.equal((await probe(out)).audioCodec, 'flac');
+  const lossy = path.join(tmp, 'lossy-cut.mp4');
+  await renderClips([{ input: a, trimStart: 0, trimEnd: 1.5, source: src }], lossy, { preset: 'ultrafast' });
+  assert.equal((await probe(lossy)).audioCodec, 'aac', 'the default stays AAC');
 });
 
 const hasSay = spawnSync('say', ['-v', '?'], { stdio: 'ignore' }).status === 0;
